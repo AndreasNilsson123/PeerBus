@@ -45,7 +45,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Set up MSVC
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        shell: pwsh
+        # Passes the variables that vcvars64.bat sets on to the later steps.
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($name -and $before[$name] -cne $value) { "$name=$value" >> $env:GITHUB_ENV }
+          }
       - name: Bootstrap vcpkg (Linux)
         if: runner.os == 'Linux'
         run: ./vcpkg/bootstrap-vcpkg.sh
@@ -88,7 +98,8 @@ jobs:
       - name: Build and test
         working-directory: java
         shell: bash
-        run: bash ./gradlew build
+        # A running daemon keeps files locked, which can break saving the cache.
+        run: bash ./gradlew build --no-daemon
 
   python:
     name: Python ${{ matrix.python }} (${{ matrix.os }})
