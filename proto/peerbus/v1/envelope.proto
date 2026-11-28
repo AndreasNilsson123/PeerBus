@@ -1,0 +1,43 @@
+// Draft. See docs/wire-protocol.md for how these messages travel.
+syntax = "proto3";
+
+package peerbus.v1;
+
+option java_multiple_files = true;
+option java_package = "io.peerbus.v1";
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_EVENT = 1;
+  KIND_REQUEST = 2;
+  KIND_REPLY = 3;
+  KIND_WORK = 4;
+  KIND_HELLO = 5;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_NOT_FOUND = 1;
+  ERROR_CODE_HANDLER_FAILED = 2;
+  ERROR_CODE_BUSY = 3;
+}
+
+// Errors reported by a receiver. TIMEOUT and UNAVAILABLE are raised locally by
+// the caller, so they never travel on the wire.
+message Error {
+  ErrorCode code = 1;
+  string message = 2;
+}
+
+message Envelope {
+  uint32 protocol_version = 1;
+  Kind kind = 2;
+  uint64 id = 3;
+  string source_service = 4;
+  string source_instance = 5;
+  // Topic for events, operation for requests, replies and work.
+  string subject = 6;
+  string content_type = 7;
+  uint32 timeout_ms = 8;
+  Error error = 9;
+}

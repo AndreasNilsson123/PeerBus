@@ -1,0 +1,21 @@
+// Draft. See docs/wire-protocol.md for how these messages travel.
+syntax = "proto3";
+
+package peerbus.v1;
+
+option java_multiple_files = true;
+option java_package = "io.peerbus.v1";
+
+message Announce {
+  uint32 protocol_version = 1;
+  string mesh = 2;
+  string service = 3;
+  string instance = 4;
+  // Empty in multicast beacons: receivers use the packet's source address.
+  string host = 5;
+  // A port of 0 means the node does not offer that socket.
+  uint32 router_port = 6;
+  uint32 pub_port = 7;
+  uint32 pull_port = 8;
+  bool leaving = 9;
+}

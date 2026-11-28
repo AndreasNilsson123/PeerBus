@@ -1,0 +1,23 @@
+# IDEs
+.idea/
+.vscode/
+
+# C++
+build/
+cmake-build-*/
+vcpkg_installed/
+
+# Java
+java/.gradle/
+java/build/
+java/bin/
+java/out/
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+python/dist/
+# Generated from proto/
+python/src/peerbus/v1/

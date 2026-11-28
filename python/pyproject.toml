@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "peerbus"
+version = "0.0.0"
+description = "Brokerless peer-to-peer messaging on ZeroMQ"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dependencies = ["protobuf>=7.35.1,<8", "pyzmq>=27"]
+
+[project.optional-dependencies]
+dev = ["grpcio-tools>=1.85,<2", "pytest>=9"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/peerbus"]
+# Generated code is ignored by Git but belongs in the package.
+artifacts = ["src/peerbus/v1/*_pb2.py", "src/peerbus/v1/*_pb2.pyi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
