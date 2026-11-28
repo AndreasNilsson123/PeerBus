@@ -8,6 +8,7 @@
 #include <string>
 
 #include "peerbus/errors.hpp"
+#include "peerbus/log.hpp"
 #include "peerbus/message.hpp"
 #include "peerbus/protocol.hpp"
 
@@ -21,6 +22,8 @@ struct NodeOptions {
     std::size_t queue_capacity = 1000;
     // The largest payload the node sends, in bytes.
     std::size_t max_payload = kDefaultMaxPayload;
+    // Receives the node's log messages. Set to nullptr to discard them.
+    Logger logger = log_to_stderr;
 };
 
 // A member of the mesh. It answers requests and sends them.

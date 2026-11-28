@@ -26,6 +26,7 @@ endif()
 
 add_library(peerbus STATIC
     src/callback_queue.cpp
+    src/log.cpp
     src/node.cpp
     src/text.cpp)
 add_library(peerbus::peerbus ALIAS peerbus)

@@ -2,9 +2,11 @@
 #include <chrono>
 #include <future>
 #include <iterator>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -19,6 +21,7 @@ namespace {
 
 using namespace std::chrono_literals;
 using peerbus::ErrorCode;
+using peerbus::LogLevel;
 using peerbus::Message;
 using peerbus::Node;
 
@@ -36,6 +39,30 @@ public:
 private:
     std::promise<void> signal_;
     std::shared_future<void> future_ = signal_.get_future().share();
+};
+
+using LogEntries = std::vector<std::pair<LogLevel, std::string>>;
+
+// Collects log messages. Declare it before the node that uses it.
+class LogRecorder {
+public:
+    peerbus::NodeOptions options() {
+        peerbus::NodeOptions options;
+        options.logger = [this](LogLevel level, const std::string& message) {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            entries_.emplace_back(level, message);
+        };
+        return options;
+    }
+
+    LogEntries entries() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return entries_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    LogEntries entries_;
 };
 
 ErrorCode remote_error_code(std::future<peerbus::Reply>& result) {
@@ -399,8 +426,79 @@ TEST(Node, UsesTheConfiguredPayloadLimit) {
                  std::invalid_argument);
 }
 
+TEST(Node, LogsAHandlerFailure) {
+    LogRecorder log;
+    Node server("server", log.options());
+    server.serve("fail", [](const Message&) -> Message {
+        throw std::runtime_error("handler broke");
+    });
+    server.start();
+    Node client("client");
+    client.add_peer("server", server.endpoint());
+    client.start();
+
+    EXPECT_THROW(client.request("server", "fail", {}, kPatience), peerbus::RemoteError);
+
+    EXPECT_EQ(log.entries(),
+              (LogEntries{{LogLevel::kError, "the handler for 'fail' failed: handler broke"}}));
+}
+
+TEST(Node, KeepsWorkingWhenTheLoggerThrows) {
+    peerbus::NodeOptions options;
+    options.logger = [](LogLevel, const std::string&) { throw std::runtime_error("no log"); };
+    Node server("server", options);
+    serve_echo(server);
+    server.serve("fail", [](const Message&) -> Message {
+        throw std::runtime_error("handler broke");
+    });
+    server.start();
+    Node client("client");
+    client.add_peer("server", server.endpoint());
+    client.start();
+
+    EXPECT_THROW(client.request("server", "fail", {}, kPatience), peerbus::RemoteError);
+    EXPECT_EQ(client.request("server", "echo", {"", "alive"}, kPatience).payload, "alive");
+}
+
+TEST(Node, DropsAndLogsInvalidReplies) {
+    zmq::context_t context;
+    zmq::socket_t server(context, zmq::socket_type::router);
+    server.set(zmq::sockopt::linger, 0);
+    server.set(zmq::sockopt::rcvtimeo, 10'000);
+    server.bind("tcp://127.0.0.1:*");
+    const std::string address = server.get(zmq::sockopt::last_endpoint);
+
+    LogRecorder log;
+    Node client("client", log.options());
+    client.add_peer("server", address);
+    client.start();
+    auto result = client.request_async("server", "echo", {}, kPatience);
+
+    std::vector<zmq::message_t> frames;
+    ASSERT_TRUE(zmq::recv_multipart(server, std::back_inserter(frames)).has_value());
+    ASSERT_EQ(frames.size(), 3u);
+    const std::string identity = frames[0].to_string();
+    peerbus::v1::Envelope reply;
+    ASSERT_TRUE(reply.ParseFromString(frames[1].to_string()));
+    reply.set_kind(peerbus::v1::KIND_REPLY);
+    const std::string envelope = reply.SerializeAsString();
+
+    server.send(zmq::buffer(identity), zmq::send_flags::sndmore);
+    server.send(zmq::str_buffer("lonely"), zmq::send_flags::none);
+    server.send(zmq::buffer(identity), zmq::send_flags::sndmore);
+    server.send(zmq::buffer(envelope), zmq::send_flags::sndmore);
+    server.send(zmq::str_buffer("right"), zmq::send_flags::none);
+
+    ASSERT_EQ(result.wait_for(kPatience), std::future_status::ready);
+    EXPECT_EQ(result.get().payload, "right");
+    EXPECT_EQ(log.entries(),
+              (LogEntries{{LogLevel::kWarning,
+                           "dropped a message from " + address + ": wrong number of frames"}}));
+}
+
 TEST(Node, DropsInvalidMessages) {
-    Node server("server");
+    LogRecorder log;
+    Node server("server", log.options());
     serve_echo(server);
     server.start();
 
@@ -441,6 +539,15 @@ TEST(Node, DropsInvalidMessages) {
     ASSERT_TRUE(zmq::recv_multipart(socket, std::back_inserter(frames)).has_value());
     ASSERT_EQ(frames.size(), 2u);
     EXPECT_EQ(frames[1].to_string(), "valid");
+
+    const std::string dropped = "dropped an incoming message: ";
+    EXPECT_EQ(log.entries(),
+              (LogEntries{
+                  {LogLevel::kWarning, dropped + "wrong number of frames"},
+                  {LogLevel::kWarning, dropped + "the envelope does not parse"},
+                  {LogLevel::kWarning, dropped + "unknown protocol version"},
+                  {LogLevel::kWarning, dropped + "unexpected message kind"},
+              }));
 }
 
 }  // namespace

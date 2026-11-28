@@ -103,9 +103,15 @@ ZeroMQ sockets are not thread-safe, so each node has:
 GUI applications must move from the callback thread to their UI thread
 themselves.
 
-The C++ library reports log messages to a callback that the application can set,
-and writes them to standard error by default. The Python library uses the
-standard `logging` module.
+## Logging
+
+The libraries log messages they drop as warnings, and handler failures as
+errors. A reply that arrives after its request has failed is expected, and is
+not logged.
+
+The C++ library reports to a callback that the application can set in the node's
+options, and writes to standard error by default. The Python library uses the
+`peerbus` logger of the standard `logging` module.
 
 ## Discovery
 

@@ -1,6 +1,7 @@
 """A member of the mesh that sends and answers requests."""
 
 import itertools
+import logging
 import math
 import re
 import secrets
@@ -26,6 +27,8 @@ from peerbus.errors import (
 from peerbus.message import Message, Reply
 from peerbus.protocol import DEFAULT_MAX_PAYLOAD, PROTOCOL_VERSION
 from peerbus.v1 import envelope_pb2
+
+_LOG = logging.getLogger("peerbus")
 
 # Returns the reply to a request.
 Handler = Callable[[Message], Message]
@@ -82,6 +85,9 @@ class Node:
     Service and operation names are one or more segments separated by ".", each
     made of a-z, 0-9 and "-". Methods that take a name raise ``ValueError``
     for any other.
+
+    Dropped messages (warnings) and handler failures (errors) are reported to
+    the ``peerbus`` logger of the ``logging`` module.
     """
 
     def __init__(
@@ -380,11 +386,13 @@ class Node:
 
     def _handle_request(self, frames: list[bytes]) -> None:
         # The ROUTER socket puts the sender's identity before the two frames.
-        if len(frames) != 3:
-            return
-        identity, envelope, payload = frames
-        request = _parse_envelope(envelope, envelope_pb2.KIND_REQUEST)
-        if request is None:
+        try:
+            if len(frames) != 3:
+                raise ValueError("wrong number of frames")
+            identity, envelope, payload = frames
+            request = _parse_envelope(envelope, envelope_pb2.KIND_REQUEST)
+        except ValueError as problem:
+            _LOG.warning("dropped an incoming message: %s", problem)
             return
 
         handler = self._handlers.get(request.subject)
@@ -439,22 +447,24 @@ class Node:
 
     def _receive_replies(self) -> None:
         for service in self._services.values():
-            for socket in service.peers.values():
+            for address, socket in service.peers.items():
                 if socket is None:
                     continue
                 for _ in range(_BATCH):
                     frames = _receive(socket)
                     if frames is None:
                         break
-                    self._handle_reply(frames)
+                    self._handle_reply(frames, address)
 
-    def _handle_reply(self, frames: list[bytes]) -> None:
+    def _handle_reply(self, frames: list[bytes], address: str) -> None:
+        try:
+            if len(frames) != 2:
+                raise ValueError("wrong number of frames")
+            reply = _parse_envelope(frames[0], envelope_pb2.KIND_REPLY)
+        except ValueError as problem:
+            _LOG.warning("dropped a message from %s: %s", address, problem)
+            return
         # Replies that arrive after their request has failed are dropped.
-        if len(frames) != 2:
-            return
-        reply = _parse_envelope(frames[0], envelope_pb2.KIND_REPLY)
-        if reply is None:
-            return
         pending = self._pending.get(reply.id)
         if pending is None or not pending.sent:
             return
@@ -589,9 +599,10 @@ class Node:
             reply.content_type = result.content_type
         except BaseException as error:
             # Nothing may end the callback thread.
+            _LOG.exception("the handler for '%s' failed", request.subject)
             payload = b""
             reply.error.code = ErrorCode.HANDLER_FAILED
-            reply.error.message = _as_utf8(str(error))
+            reply.error.message = _describe(error)
         self._post(
             partial(
                 self._send_reply, identity, reply.SerializeToString(), payload
@@ -607,16 +618,19 @@ def _receive(socket: zmq.Socket) -> list[bytes] | None:
         return None
 
 
-def _parse_envelope(
-    frame: bytes, kind: int
-) -> envelope_pb2.Envelope | None:
-    """Parses an envelope of the expected kind and a known version."""
+def _parse_envelope(frame: bytes, kind: int) -> envelope_pb2.Envelope:
+    """Parses an envelope of the expected kind and a known version.
+
+    Raises ``ValueError`` if the frame is anything else.
+    """
     try:
         envelope = envelope_pb2.Envelope.FromString(frame)
     except DecodeError:
-        return None
-    if envelope.protocol_version != PROTOCOL_VERSION or envelope.kind != kind:
-        return None
+        raise ValueError("the envelope does not parse") from None
+    if envelope.protocol_version != PROTOCOL_VERSION:
+        raise ValueError("unknown protocol version")
+    if envelope.kind != kind:
+        raise ValueError("unexpected message kind")
     return envelope
 
 
@@ -625,6 +639,11 @@ def _check_name(what: str, name: str) -> None:
         raise ValueError(f"invalid {what} name: {name!r}")
 
 
-def _as_utf8(text: str) -> str:
-    """Replaces characters that cannot be encoded, such as lone surrogates."""
+def _describe(error: BaseException) -> str:
+    """The text of an exception, made safe to put in an envelope."""
+    try:
+        text = str(error)
+    except Exception:
+        text = type(error).__name__
+    # Replaces characters that cannot be encoded, such as lone surrogates.
     return text.encode("utf-8", "replace").decode("utf-8")

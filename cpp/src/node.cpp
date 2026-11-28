@@ -70,9 +70,18 @@ void check_name(const char* what, const std::string& name) {
 }
 
 // Parses a frame as an envelope of the expected kind and a known version.
-bool parse_envelope(const zmq::message_t& frame, v1::Kind kind, v1::Envelope& envelope) {
-    return envelope.ParseFromString(frame.to_string()) &&
-           envelope.protocol_version() == kProtocolVersion && envelope.kind() == kind;
+// Returns why it cannot be used, or nullptr.
+const char* parse_envelope(const zmq::message_t& frame, v1::Kind kind, v1::Envelope& envelope) {
+    if (!envelope.ParseFromString(frame.to_string())) {
+        return "the envelope does not parse";
+    }
+    if (envelope.protocol_version() != kProtocolVersion) {
+        return "unknown protocol version";
+    }
+    if (envelope.kind() != kind) {
+        return "unexpected message kind";
+    }
+    return nullptr;
 }
 
 }  // namespace
@@ -229,6 +238,18 @@ private:
         std::size_t next = 0;
     };
 
+    // Called from both of the node's threads.
+    void log(LogLevel level, const std::string& message) const {
+        if (!options_.logger) {
+            return;
+        }
+        try {
+            options_.logger(level, message);
+        } catch (...) {
+            // A failing logger must not stop the node.
+        }
+    }
+
     // Throws std::invalid_argument if the message must not be sent.
     void check_sendable(const Message& message) const {
         if (message.payload.size() > options_.max_payload) {
@@ -307,7 +328,11 @@ private:
     // The ROUTER socket puts the sender's identity in front of the two frames.
     void handle_request(const std::vector<zmq::message_t>& frames) {
         v1::Envelope request;
-        if (frames.size() != 3 || !parse_envelope(frames[1], v1::KIND_REQUEST, request)) {
+        const char* problem = frames.size() == 3
+                                  ? parse_envelope(frames[1], v1::KIND_REQUEST, request)
+                                  : "wrong number of frames";
+        if (problem != nullptr) {
+            log(LogLevel::kWarning, std::string("dropped an incoming message: ") + problem);
             return;
         }
         const std::string identity = frames[0].to_string();
@@ -369,16 +394,20 @@ private:
                     if (frames.empty()) {
                         break;
                     }
-                    handle_reply(frames);
+                    handle_reply(frames, peer.address);
                 }
             }
         }
     }
 
     // Replies that arrive after their request has failed are dropped.
-    void handle_reply(const std::vector<zmq::message_t>& frames) {
+    void handle_reply(const std::vector<zmq::message_t>& frames, const std::string& address) {
         v1::Envelope reply;
-        if (frames.size() != 2 || !parse_envelope(frames[0], v1::KIND_REPLY, reply)) {
+        const char* problem = frames.size() == 2
+                                  ? parse_envelope(frames[0], v1::KIND_REPLY, reply)
+                                  : "wrong number of frames";
+        if (problem != nullptr) {
+            log(LogLevel::kWarning, "dropped a message from " + address + ": " + problem);
             return;
         }
         const auto found = pending_.find(reply.id());
@@ -538,7 +567,8 @@ private:
                      const Handler& handler, const Message& message) {
         v1::Envelope reply = reply_to(request);
         std::string payload;
-        const auto failed = [&reply](const std::string& text) {
+        const auto failed = [this, &request, &reply](const std::string& text) {
+            log(LogLevel::kError, "the handler for '" + request.subject() + "' failed: " + text);
             reply.mutable_error()->set_code(v1::ERROR_CODE_HANDLER_FAILED);
             // An envelope with other bytes could not be parsed.
             reply.mutable_error()->set_message(detail::to_valid_utf8(text));

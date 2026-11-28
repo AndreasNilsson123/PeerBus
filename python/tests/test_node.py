@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import subprocess
 import sys
 import threading
@@ -75,6 +76,15 @@ def call(client, operation, payload=b"", **options):
     return client.request("server", operation, payload, **options)
 
 
+def logged(caplog, level):
+    """The library's log messages of one level."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "peerbus" and record.levelno == level
+    ]
+
+
 def unused_address():
     with zmq.Context() as context, context.socket(zmq.ROUTER) as socket:
         port = socket.bind_to_random_port("tcp://127.0.0.1")
@@ -121,6 +131,15 @@ def fail(request):
     raise ValueError("handler broke")
 
 
+class Unprintable(Exception):
+    def __str__(self):
+        raise ValueError("no text")
+
+
+def fail_without_text(request):
+    raise Unprintable
+
+
 @pytest.mark.parametrize(
     "handler",
     [
@@ -130,6 +149,7 @@ def fail(request):
         lambda request: Message(b"", content_type=7),
         lambda request: sys.exit(1),
         lambda request: Message(b"x" * (DEFAULT_MAX_PAYLOAD + 1)),
+        fail_without_text,
     ],
     ids=[
         "raises",
@@ -138,6 +158,7 @@ def fail(request):
         "bad-type",
         "exits",
         "too-large",
+        "unprintable",
     ],
 )
 def test_reports_a_handler_failure_and_keeps_working(make_node, handler):
@@ -158,6 +179,58 @@ def test_sends_the_text_of_a_handler_failure(make_node):
 
     with pytest.raises(RemoteError, match="bad \\? text"):
         call(client, "fail")
+
+
+def test_logs_a_handler_failure_with_its_traceback(make_node, caplog):
+    _, client = connected(make_node, {"fail": fail})
+
+    with pytest.raises(RemoteError):
+        call(client, "fail")
+
+    assert logged(caplog, logging.ERROR) == ["the handler for 'fail' failed"]
+    [record] = [r for r in caplog.records if r.name == "peerbus"]
+    assert isinstance(record.exc_info[1], ValueError)
+
+
+def test_drops_and_logs_invalid_requests(make_node, caplog):
+    server = make_node("server")
+    server.serve("echo", echo)
+    server.start()
+    request = {
+        "protocol_version": PROTOCOL_VERSION,
+        "kind": envelope_pb2.KIND_REQUEST,
+        "id": 1,
+        "subject": "echo",
+    }
+
+    def envelope(**changes):
+        fields = {**request, **changes}
+        return envelope_pb2.Envelope(**fields).SerializeToString()
+
+    with zmq.Context() as context, context.socket(zmq.DEALER) as socket:
+        socket.linger = 0
+        socket.connect(server.endpoint)
+        socket.send(b"lonely")
+        socket.send_multipart([b"\xff\xff\xff", b""])
+        newer = envelope(protocol_version=PROTOCOL_VERSION + 1)
+        socket.send_multipart([newer, b""])
+        socket.send_multipart([envelope(kind=envelope_pb2.KIND_EVENT), b""])
+        socket.send_multipart([envelope(), b"valid"])
+
+        # One connection keeps its order, so the first answer is to the valid
+        # request.
+        assert socket.poll(PATIENCE * 1000), "no reply"
+        assert socket.recv_multipart()[1] == b"valid"
+
+    assert logged(caplog, logging.WARNING) == [
+        f"dropped an incoming message: {problem}"
+        for problem in (
+            "wrong number of frames",
+            "the envelope does not parse",
+            "unknown protocol version",
+            "unexpected message kind",
+        )
+    ]
 
 
 def test_reports_a_handler_that_tries_to_stop_its_node(make_node):
@@ -554,7 +627,7 @@ def test_sends_the_documented_request(make_node):
     assert payload == b"data"
 
 
-def test_ignores_messages_that_are_not_the_reply(make_node):
+def test_ignores_messages_that_are_not_the_reply(make_node, caplog):
     def respond(request):
         return [
             [b"lonely"],
@@ -568,6 +641,14 @@ def test_ignores_messages_that_are_not_the_reply(make_node):
     reply, _ = scripted_call(make_node, respond)
 
     assert reply.payload == b"right"
+    # A reply to another request is expected after a timeout, so not logged.
+    warnings = logged(caplog, logging.WARNING)
+    assert [text.rsplit(": ", 1)[1] for text in warnings] == [
+        "wrong number of frames",
+        "the envelope does not parse",
+        "unknown protocol version",
+        "unexpected message kind",
+    ]
 
 
 def test_keeps_an_error_code_it_does_not_know(make_node):
