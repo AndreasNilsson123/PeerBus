@@ -165,6 +165,21 @@ TEST(Node, IsBusyWhenItsQueueIsFull) {
     EXPECT_NO_THROW(waiting.get());
 }
 
+TEST(Node, AcceptsAVeryLongTimeout) {
+    Node server("server");
+    serve_echo(server);
+    server.start();
+    Node client("client");
+    client.add_peer("server", server.endpoint());
+    client.start();
+
+    auto result = client.request_async("server", "echo", {"", "patient"},
+                                       std::chrono::milliseconds::max());
+
+    ASSERT_EQ(result.wait_for(kPatience), std::future_status::ready);
+    EXPECT_EQ(result.get().payload, "patient");
+}
+
 TEST(Node, TimesOutWhenTheReplyIsLate) {
     Node server("server");
     Node client("client");

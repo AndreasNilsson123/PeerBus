@@ -32,6 +32,8 @@ using std::chrono::milliseconds;
 
 // The longest timeout the protocol can carry.
 constexpr milliseconds kMaxTimeout{(std::numeric_limits<std::uint32_t>::max)()};
+// The longest single wait. ZeroMQ takes it as a long, 32 bits on Windows.
+constexpr milliseconds kMaxWait{60'000};
 // How long closing may wait for replies that are still being sent.
 constexpr int kLingerMs = 500;
 // Messages read from one socket before the others get a turn.
@@ -492,8 +494,8 @@ private:
 
         milliseconds timeout{-1};  // No limit.
         if (deadline != (Clock::time_point::max)()) {
-            timeout = (std::max)(std::chrono::ceil<milliseconds>(deadline - Clock::now()),
-                                 milliseconds{0});
+            const auto remaining = std::chrono::ceil<milliseconds>(deadline - Clock::now());
+            timeout = std::clamp(remaining, milliseconds{0}, kMaxWait);
         }
         try {
             zmq::poll(items.data(), items.size(), timeout);

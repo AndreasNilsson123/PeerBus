@@ -44,8 +44,8 @@ no server runs, and `TIMEOUT` when a server does not reply.
 
 ## M2: Node and request/reply (current)
 
-- [ ] C++ node with its I/O and callback threads, start and stop
-- [ ] C++ request/reply with handlers, futures, `add_peer` and all error codes
+- [x] C++ node with its I/O and callback threads, start and stop
+- [x] C++ request/reply with handlers, futures, `add_peer` and all error codes
 - [ ] Python node
 - [ ] Python request/reply
 - [ ] Name validation, payload limit and logging
