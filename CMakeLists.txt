@@ -7,4 +7,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
 
+option(PEERBUS_BUILD_EXAMPLES "Build the example programs" ON)
+
 add_subdirectory(cpp)
+
+if(PEERBUS_BUILD_EXAMPLES)
+    add_subdirectory(examples/echo)
+endif()

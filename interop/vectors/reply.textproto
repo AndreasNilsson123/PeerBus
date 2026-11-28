@@ -1,0 +1,7 @@
+protocol_version: 1
+kind: KIND_REPLY
+id: 42
+source_service: "pricing"
+source_instance: "ffeeddccbbaa99887766554433221100"
+subject: "quote.get"
+content_type: "application/octet-stream"

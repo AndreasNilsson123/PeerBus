@@ -4,8 +4,9 @@ Brokerless messaging on ZeroMQ. Services and desktop applications written in
 C++, Java and Python communicate directly with each other as a peer-to-peer
 mesh.
 
-> **Status: project setup.** The design is drafted and each library builds a
-> smoke test. PeerBus cannot send messages between applications yet. See the
+> **Status: early development (milestone M1).** A Python client can send a
+> request to a C++ server at a fixed address. Discovery, publish/subscribe,
+> push/pull and the Java library do not exist yet. See the
 > [roadmap](ROADMAP.md).
 
 > **No security.** There is no authentication or encryption. Use PeerBus only on
@@ -25,6 +26,7 @@ mesh.
 - [Wire protocol](docs/wire-protocol.md)
 - [Design decisions](docs/decisions.md)
 - [Roadmap](ROADMAP.md)
+- [Echo example](examples/echo/README.md)
 
 ## Repository layout
 
@@ -51,6 +53,8 @@ takes several minutes.
 
 On Windows, use a "x64 Native Tools Command Prompt". It may set `VCPKG_ROOT` to
 the copy bundled with Visual Studio, so check the variable before configuring.
+An old bundled copy can fail with download errors (HTTP 404). Use your own,
+up-to-date clone, and delete `build/` after changing `VCPKG_ROOT`.
 
 ```sh
 cmake --preset windows-debug      # or linux-debug
@@ -84,6 +88,14 @@ python -m pytest
 ```
 
 Run `generate_proto.py` again after changing a `.proto` file.
+
+### Interoperability tests
+
+These need the C++ build and the Python environment from above.
+
+```sh
+python -m pytest interop
+```
 
 ## License
 

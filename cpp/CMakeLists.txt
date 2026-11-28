@@ -23,17 +23,21 @@ else()
     set(PEERBUS_CPPZMQ_TARGET cppzmq)
 endif()
 
-# Header-only until M1 adds the first source file.
-add_library(peerbus INTERFACE)
+add_library(peerbus STATIC src/request_server.cpp)
 add_library(peerbus::peerbus ALIAS peerbus)
-target_include_directories(peerbus INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(peerbus INTERFACE peerbus_proto ${PEERBUS_CPPZMQ_TARGET})
+target_include_directories(peerbus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(peerbus PUBLIC peerbus_proto ${PEERBUS_CPPZMQ_TARGET})
 
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
 
-    add_executable(peerbus_tests tests/smoke_test.cpp)
+    add_executable(peerbus_tests
+        tests/request_server_test.cpp
+        tests/smoke_test.cpp
+        tests/vectors_test.cpp)
+    target_compile_definitions(peerbus_tests PRIVATE
+        PEERBUS_VECTOR_DIR="${PROJECT_SOURCE_DIR}/interop/vectors")
     target_link_libraries(peerbus_tests PRIVATE peerbus::peerbus GTest::gtest_main)
     gtest_discover_tests(peerbus_tests)
 endif()

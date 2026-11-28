@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   cpp:
-    name: C++ (${{ matrix.os }})
+    name: C++ and interop (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +61,15 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - name: Install the Python library
+        run: python -m pip install -e "./python[dev]"
+      - name: Generate Python Protobuf code
+        run: python python/scripts/generate_proto.py
+      - name: Interoperability tests
+        run: python -m pytest interop
 
   java:
     name: Java (${{ matrix.os }})

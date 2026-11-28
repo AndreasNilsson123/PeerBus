@@ -1,0 +1,7 @@
+protocol_version: 1
+kind: KIND_WORK
+id: 1000000
+source_service: "orders"
+source_instance: "00112233445566778899aabbccddeeff"
+subject: "report.render"
+content_type: "application/json"

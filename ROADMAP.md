@@ -16,7 +16,7 @@
 A milestone is done when its exit criteria pass in CI on Windows and Linux.
 Each step is meant to be one reviewable change.
 
-## M0: Project setup (current)
+## M0: Project setup
 
 - [x] Architecture, wire protocol and design decisions
 - [x] Draft `.proto` files
@@ -28,19 +28,23 @@ Each step is meant to be one reviewable change.
 
 **Exit:** every library builds, generates Protobuf code and passes its smoke test.
 
-## M1: First message between two languages
+## M1: First message between two languages (current)
 
 A Python client sends a request to a C++ server at a fixed address.
 
-1. Add shared test vectors: serialized envelopes in `interop/vectors/` that each
-   library must read and reproduce field for field.
-2. C++: ROUTER server that answers one operation.
-3. Python: DEALER client with a timeout.
-4. Examples: `examples/echo`.
-5. Interoperability test runner, added to CI.
+- [x] Shared test vectors: serialized envelopes in `interop/vectors/` that the
+      C++ and Python libraries read and reproduce field for field (Java follows
+      in M3)
+- [x] C++: ROUTER server that answers one operation
+- [x] Python: DEALER client with a timeout
+- [x] Example: `examples/echo`
+- [x] Interoperability tests, added to CI
+- [x] Python tests pass locally on Windows
+- [ ] C++ builds and its tests pass
+- [ ] Interoperability tests pass against the C++ server on Windows and Linux
 
-**Exit:** the Python client receives the C++ reply, and gets `TIMEOUT` when no
-server runs.
+**Exit:** the Python client receives the C++ reply. It gets `UNAVAILABLE` when
+no server runs, and `TIMEOUT` when a server does not reply.
 
 ## M2: Node and request/reply
 

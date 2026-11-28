@@ -1,0 +1,7 @@
+protocol_version: 1
+kind: KIND_EVENT
+id: 1
+source_service: "pricing"
+source_instance: "00112233445566778899aabbccddeeff"
+subject: "prices.eur"
+content_type: "application/json"

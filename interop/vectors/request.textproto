@@ -1,0 +1,9 @@
+# The largest id checks that 64-bit values survive.
+protocol_version: 1
+kind: KIND_REQUEST
+id: 18446744073709551615
+source_service: "orders"
+source_instance: "00112233445566778899aabbccddeeff"
+subject: "quote.get"
+content_type: "text/plain; charset=utf-8"
+timeout_ms: 4294967295

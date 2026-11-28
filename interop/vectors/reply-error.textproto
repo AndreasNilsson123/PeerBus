@@ -1,0 +1,11 @@
+# Non-ASCII text checks that strings travel as UTF-8.
+protocol_version: 1
+kind: KIND_REPLY
+id: 43
+source_service: "pricing"
+source_instance: "ffeeddccbbaa99887766554433221100"
+subject: "quote.get"
+error {
+  code: ERROR_CODE_HANDLER_FAILED
+  message: "no price for \"räksmörgås\" 🦐"
+}

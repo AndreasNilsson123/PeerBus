@@ -1,6 +1,7 @@
 # Architecture
 
-Status: **draft**. None of the messaging behavior below is implemented yet. See
+Status: **draft**. This describes the target design. So far only a request from
+a Python client to a C++ server at a fixed address is implemented. See
 [ROADMAP.md](../ROADMAP.md) for the order of work.
 
 ## Scope
