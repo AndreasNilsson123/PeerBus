@@ -8,6 +8,7 @@ import pytest
 import zmq
 
 from peerbus import (
+    DEFAULT_MAX_PAYLOAD,
     PROTOCOL_VERSION,
     ErrorCode,
     Message,
@@ -128,8 +129,16 @@ def fail(request):
         lambda request: Message("not bytes"),
         lambda request: Message(b"", content_type=7),
         lambda request: sys.exit(1),
+        lambda request: Message(b"x" * (DEFAULT_MAX_PAYLOAD + 1)),
     ],
-    ids=["raises", "no-message", "text-payload", "bad-type", "exits"],
+    ids=[
+        "raises",
+        "no-message",
+        "text-payload",
+        "bad-type",
+        "exits",
+        "too-large",
+    ],
 )
 def test_reports_a_handler_failure_and_keeps_working(make_node, handler):
     _, client = connected(make_node, {"fail": handler, "echo": echo})
@@ -360,6 +369,76 @@ def test_rejects_misuse(make_node):
         node.add_peer("server", "tcp://127.0.0.1:5555")
     with pytest.raises(UnavailableError):
         node.request("server", "echo", timeout=0.1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        ".",
+        ".a",
+        "a.",
+        "a..b",
+        "Upper",
+        "under_score",
+        "with space",
+        "name\n",
+        "café",
+    ],
+)
+def test_rejects_an_invalid_name(make_node, name):
+    with pytest.raises(ValueError, match="invalid service name"):
+        make_node(name)
+    node = make_node("node")
+    with pytest.raises(ValueError, match="invalid operation name"):
+        node.serve(name, echo)
+    with pytest.raises(ValueError, match="invalid service name"):
+        node.add_peer(name, "tcp://127.0.0.1:5555")
+    node.start()
+    with pytest.raises(ValueError, match="invalid service name"):
+        node.request(name, "echo", timeout=0.1)
+    with pytest.raises(ValueError, match="invalid operation name"):
+        node.request("server", name, timeout=0.1)
+
+
+def test_accepts_dotted_names(make_node):
+    server = make_node("good-1.name.2")
+    server.serve("quote.get", echo)
+    server.start()
+    client = make_node("client")
+    client.add_peer("good-1.name.2", server.endpoint)
+    client.start()
+
+    client.request("good-1.name.2", "quote.get", timeout=PATIENCE)
+
+
+def test_sends_payloads_up_to_the_default_limit(make_node):
+    _, client = connected(make_node, {"echo": echo})
+    largest = b"x" * DEFAULT_MAX_PAYLOAD
+
+    assert call(client, "echo", largest).payload == largest
+    with pytest.raises(ValueError, match="exceeds the limit"):
+        call(client, "echo", largest + b"x")
+
+
+def test_uses_the_configured_payload_limit(make_node):
+    server = make_node("server")
+    server.serve("echo", echo)
+    server.start()
+    client = make_node("client", max_payload=4)
+    client.add_peer("server", server.endpoint)
+    client.start()
+
+    assert call(client, "echo", b"1234").payload == b"1234"
+    with pytest.raises(ValueError, match="exceeds the limit"):
+        call(client, "echo", b"12345")
+
+
+def test_rejects_a_content_type_that_cannot_be_encoded(make_node):
+    _, client = connected(make_node, {"echo": echo})
+
+    with pytest.raises(ValueError):
+        call(client, "echo", content_type="\udcff")
 
 
 def test_can_retry_start_after_a_failed_bind(make_node):

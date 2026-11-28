@@ -47,7 +47,14 @@ clocks.
 A receiver drops, and logs, a message with the wrong number of frames, an
 envelope that does not parse, or an unknown `protocol_version`.
 
-The default largest payload is 1 MiB. Senders reject larger ones.
+The default largest payload is 1 MiB. Senders reject larger ones. A node
+answers with `HANDLER_FAILED` if a handler's reply is too large.
+
+## Names
+
+Service, operation, topic and mesh names are one or more segments separated by
+`.`. A segment is one or more of the characters `a-z`, `0-9` and `-`. Libraries
+reject other names before sending.
 
 ## Discovery
 

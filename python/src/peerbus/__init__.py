@@ -9,9 +9,10 @@ from peerbus.errors import (
 )
 from peerbus.message import Message, Reply
 from peerbus.node import Handler, Node
-from peerbus.protocol import PROTOCOL_VERSION
+from peerbus.protocol import DEFAULT_MAX_PAYLOAD, PROTOCOL_VERSION
 
 __all__ = [
+    "DEFAULT_MAX_PAYLOAD",
     "PROTOCOL_VERSION",
     "ErrorCode",
     "Handler",

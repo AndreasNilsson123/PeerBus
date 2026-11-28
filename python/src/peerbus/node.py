@@ -2,6 +2,7 @@
 
 import itertools
 import math
+import re
 import secrets
 import threading
 import time
@@ -23,7 +24,7 @@ from peerbus.errors import (
     UnavailableError,
 )
 from peerbus.message import Message, Reply
-from peerbus.protocol import PROTOCOL_VERSION
+from peerbus.protocol import DEFAULT_MAX_PAYLOAD, PROTOCOL_VERSION
 from peerbus.v1 import envelope_pb2
 
 # Returns the reply to a request.
@@ -39,6 +40,8 @@ _LINGER_MS = 500
 _BATCH = 100
 # Every node has its own ZeroMQ context, so the name need not be unique.
 _WAKE_ADDRESS = "inproc://wake"
+# One or more segments separated by "."
+_NAME = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*")
 
 
 class _State(Enum):
@@ -75,6 +78,10 @@ class Node:
 
     Call ``serve``, ``start`` and ``stop`` from the thread that owns the node.
     The other methods may be called from any thread, including from handlers.
+
+    Service and operation names are one or more segments separated by ".", each
+    made of a-z, 0-9 and "-". Methods that take a name raise ``ValueError``
+    for any other.
     """
 
     def __init__(
@@ -83,18 +90,22 @@ class Node:
         *,
         address: str = "tcp://127.0.0.1:*",
         queue_capacity: int = 1000,
+        max_payload: int = DEFAULT_MAX_PAYLOAD,
     ) -> None:
         """Creates a node. Nothing happens until ``start``.
 
         ``service`` is the logical name shared by all instances of this
         program. The node accepts requests on ``address``; a port of ``*``
         picks a free one. If more than ``queue_capacity`` requests wait for the
-        callback thread, further ones are answered with ``ErrorCode.BUSY``.
+        callback thread, further ones are answered with ``ErrorCode.BUSY``. The
+        node sends payloads of at most ``max_payload`` bytes.
         """
+        _check_name("service", service)
         self._service = service
         self._instance = secrets.token_hex(16)
         self._address = address
         self._queue_capacity = queue_capacity
+        self._max_payload = max_payload
         # Not changed after start().
         self._handlers: dict[str, Handler] = {}
         self._ids = itertools.count(1)
@@ -125,8 +136,10 @@ class Node:
         """Sets the handler for an operation. Must be called before ``start``.
 
         An exception from the handler is reported to the caller as
-        ``ErrorCode.HANDLER_FAILED``, with the exception's text.
+        ``ErrorCode.HANDLER_FAILED``, with the exception's text. So is a reply
+        that cannot be sent, such as one with too large a payload.
         """
+        _check_name("operation", operation)
         with self._lock:
             if self._state is not _State.CREATED:
                 raise RuntimeError("handlers must be set before the node starts")
@@ -138,6 +151,7 @@ class Node:
         Raises ``zmq.ZMQError`` if the address is not valid. Discovery will
         replace this in milestone M5.
         """
+        _check_name("service", service)
         with self._lock:
             if self._state is _State.STOPPED:
                 raise RuntimeError("the node has stopped")
@@ -222,9 +236,15 @@ class Node:
 
         Callbacks added to the future run on the networking thread, so they
         must not block.
+
+        Raises ``ValueError`` for a payload larger than the node's
+        ``max_payload``.
         """
+        _check_name("service", service)
+        _check_name("operation", operation)
         if math.isnan(timeout):
             raise ValueError("timeout must be a number")
+        data = self._sendable(payload)
         with self._lock:
             if self._state is _State.CREATED:
                 raise RuntimeError("the node has not been started")
@@ -245,7 +265,7 @@ class Node:
         pending = _Pending(
             service=service,
             request=request,
-            payload=bytes(memoryview(payload)),
+            payload=data,
             deadline=time.monotonic() + min(timeout, _MAX_TIMEOUT_MS / 1000),
             future=future,
         )
@@ -282,6 +302,16 @@ class Node:
 
     def __exit__(self, *exc_info: object) -> None:
         self.stop()
+
+    def _sendable(self, payload: bytes) -> bytes:
+        """Returns a copy of the payload, if it may be sent."""
+        data = bytes(memoryview(payload))
+        if len(data) > self._max_payload:
+            raise ValueError(
+                f"the payload of {len(data)} bytes exceeds the limit of "
+                f"{self._max_payload}"
+            )
+        return data
 
     def _post(self, command: Callable[[], None]) -> bool:
         """Runs ``command`` on the I/O thread.
@@ -555,7 +585,7 @@ class Node:
         try:
             result = handler(message)
             # Raises here, not on the I/O thread, if the types are wrong.
-            payload = bytes(memoryview(result.payload))
+            payload = self._sendable(result.payload)
             reply.content_type = result.content_type
         except BaseException as error:
             # Nothing may end the callback thread.
@@ -588,6 +618,11 @@ def _parse_envelope(
     if envelope.protocol_version != PROTOCOL_VERSION or envelope.kind != kind:
         return None
     return envelope
+
+
+def _check_name(what: str, name: str) -> None:
+    if not _NAME.fullmatch(name):
+        raise ValueError(f"invalid {what} name: {name!r}")
 
 
 def _as_utf8(text: str) -> str:

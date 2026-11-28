@@ -23,6 +23,7 @@
 #include "callback_queue.hpp"
 #include "peerbus/protocol.hpp"
 #include "peerbus/v1/envelope.pb.h"
+#include "text.hpp"
 
 namespace peerbus {
 namespace {
@@ -62,6 +63,12 @@ std::vector<zmq::message_t> receive(zmq::socket_t& socket) {
     return frames;
 }
 
+void check_name(const char* what, const std::string& name) {
+    if (!detail::is_valid_name(name)) {
+        throw std::invalid_argument("invalid " + std::string(what) + " name: '" + name + "'");
+    }
+}
+
 // Parses a frame as an envelope of the expected kind and a known version.
 bool parse_envelope(const zmq::message_t& frame, v1::Kind kind, v1::Envelope& envelope) {
     return envelope.ParseFromString(frame.to_string()) &&
@@ -75,11 +82,14 @@ public:
     Impl(std::string service, NodeOptions options)
         : service_(std::move(service)),
           instance_(make_instance_id()),
-          options_(std::move(options)) {}
+          options_(std::move(options)) {
+        check_name("service", service_);
+    }
 
     ~Impl() { stop(); }
 
     void serve(const std::string& operation, Handler handler) {
+        check_name("operation", operation);
         const std::lock_guard<std::mutex> lock(mutex_);
         if (state_ != State::created) {
             throw std::logic_error("handlers must be set before the node starts");
@@ -88,6 +98,7 @@ public:
     }
 
     void add_peer(const std::string& service, const std::string& address) {
+        check_name("service", service);
         // Connecting a throwaway socket reports a bad address to the caller.
         {
             zmq::socket_t probe(context_, zmq::socket_type::dealer);
@@ -174,6 +185,9 @@ public:
                 throw std::logic_error("the node has not been started");
             }
         }
+        check_name("service", service);
+        check_name("operation", operation);
+        check_sendable(message);
 
         auto pending = std::make_shared<Pending>();
         pending->service = service;
@@ -214,6 +228,18 @@ private:
         // The peer to try first for the next request.
         std::size_t next = 0;
     };
+
+    // Throws std::invalid_argument if the message must not be sent.
+    void check_sendable(const Message& message) const {
+        if (message.payload.size() > options_.max_payload) {
+            throw std::invalid_argument(
+                "the payload of " + std::to_string(message.payload.size()) +
+                " bytes exceeds the limit of " + std::to_string(options_.max_payload));
+        }
+        if (!detail::is_valid_utf8(message.content_type)) {
+            throw std::invalid_argument("the content type is not valid UTF-8");
+        }
+    }
 
     // Runs `command` on the I/O thread. Commands posted before start() run when
     // the node starts. Returns false once the node has stopped.
@@ -514,10 +540,12 @@ private:
         std::string payload;
         const auto failed = [&reply](const std::string& text) {
             reply.mutable_error()->set_code(v1::ERROR_CODE_HANDLER_FAILED);
-            reply.mutable_error()->set_message(text);
+            // An envelope with other bytes could not be parsed.
+            reply.mutable_error()->set_message(detail::to_valid_utf8(text));
         };
         try {
             Message result = handler(message);
+            check_sendable(result);
             reply.set_content_type(result.content_type);
             payload = std::move(result.payload);
         } catch (const std::exception& error) {

@@ -9,6 +9,7 @@
 
 #include "peerbus/errors.hpp"
 #include "peerbus/message.hpp"
+#include "peerbus/protocol.hpp"
 
 namespace peerbus {
 
@@ -18,6 +19,8 @@ struct NodeOptions {
     // How many requests may wait for the callback thread. Further requests are
     // answered with ErrorCode::kBusy.
     std::size_t queue_capacity = 1000;
+    // The largest payload the node sends, in bytes.
+    std::size_t max_payload = kDefaultMaxPayload;
 };
 
 // A member of the mesh. It answers requests and sends them.
@@ -27,10 +30,15 @@ struct NodeOptions {
 //
 // Call serve(), start() and stop() from the thread that owns the node. The other
 // functions may be called from any thread, including from handlers.
+//
+// Service and operation names are one or more segments separated by '.', each
+// made of a-z, 0-9 and '-'. Functions that take a name throw
+// std::invalid_argument for any other.
 class Node {
 public:
     // Returns the reply. An exception is reported to the caller as
-    // ErrorCode::kHandlerFailed, with the exception's text.
+    // ErrorCode::kHandlerFailed, with the exception's text. So is a reply that
+    // cannot be sent: see request_async().
     using Handler = std::function<Message(const Message& request)>;
 
     // `service` is the logical name shared by all instances of this program.
@@ -69,6 +77,9 @@ public:
     //
     // The future throws UnavailableError, RequestTimeoutError or RemoteError.
     // The request is never retried. Requires a started node.
+    //
+    // Throws std::invalid_argument for a payload larger than
+    // NodeOptions::max_payload or a content type that is not valid UTF-8.
     std::future<Reply> request_async(const std::string& service, const std::string& operation,
                                      Message message, std::chrono::milliseconds timeout);
 

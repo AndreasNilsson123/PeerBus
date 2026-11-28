@@ -61,7 +61,11 @@ an interoperability test suite, not code.
 | Operation | What a request or work item asks for | `quote.get` |
 | Topic | What an event is about | `prices.eur` |
 
-Names are dot-separated segments of `a-z`, `0-9` and `-`.
+Names are dot-separated segments of `a-z`, `0-9` and `-`, such as
+`quote.get`. Segments cannot be empty. The libraries reject other names.
+
+Senders also reject payloads larger than a configurable limit, 1 MiB by
+default.
 
 | Pattern | Target | Delivery |
 |---|---|---|
@@ -134,7 +138,7 @@ because it cannot know whether the receiver already processed the message.
 | `TIMEOUT` | Caller | The request was sent but no reply arrived: it took too long, the peer disappeared or the node stopped. It may have been processed |
 | `UNAVAILABLE` | Caller | The request was not sent: no suitable peer could take it in time, or the node stopped |
 | `NOT_FOUND` | Receiver | No handler for the operation |
-| `HANDLER_FAILED` | Receiver | The handler raised an error |
+| `HANDLER_FAILED` | Receiver | The handler raised an error, or its reply could not be sent |
 | `BUSY` | Receiver | The receiver's queue is full, or it is shutting down |
 
 A message that cannot be parsed, or that has an unknown protocol version, is

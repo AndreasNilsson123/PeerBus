@@ -26,7 +26,8 @@ endif()
 
 add_library(peerbus STATIC
     src/callback_queue.cpp
-    src/node.cpp)
+    src/node.cpp
+    src/text.cpp)
 add_library(peerbus::peerbus ALIAS peerbus)
 target_include_directories(peerbus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(peerbus
@@ -41,6 +42,7 @@ if(BUILD_TESTING)
         tests/callback_queue_test.cpp
         tests/node_test.cpp
         tests/smoke_test.cpp
+        tests/text_test.cpp
         tests/vectors_test.cpp)
     target_compile_definitions(peerbus_tests PRIVATE
         PEERBUS_VECTOR_DIR="${PROJECT_SOURCE_DIR}/interop/vectors")

@@ -325,6 +325,80 @@ TEST(Node, RejectsMisuse) {
     EXPECT_THROW(node.request("server", "echo", {}, 100ms), peerbus::UnavailableError);
 }
 
+TEST(Node, RejectsInvalidNames) {
+    EXPECT_THROW(Node{"Upper"}, std::invalid_argument);
+    EXPECT_THROW(Node{""}, std::invalid_argument);
+
+    Node node("good-1.name.2");
+    EXPECT_THROW(node.serve("a..b", [](const Message& request) { return request; }),
+                 std::invalid_argument);
+    EXPECT_THROW(node.add_peer("bad name", "tcp://127.0.0.1:5555"), std::invalid_argument);
+    node.start();
+    EXPECT_THROW(node.request("bad name", "echo", {}, 100ms), std::invalid_argument);
+    EXPECT_THROW(node.request("server", ".echo", {}, 100ms), std::invalid_argument);
+}
+
+TEST_F(NodeTest, SendsPayloadsUpToTheDefaultLimit) {
+    serve_echo(server_);
+    connect();
+    const std::string largest(peerbus::kDefaultMaxPayload, 'x');
+
+    EXPECT_EQ(call("echo", largest).payload, largest);
+    EXPECT_THROW(call("echo", largest + 'x'), std::invalid_argument);
+}
+
+TEST_F(NodeTest, RejectsAContentTypeThatIsNotUtf8) {
+    serve_echo(server_);
+    connect();
+
+    EXPECT_THROW(client_.request("server", "echo", {"\xff", ""}, kPatience),
+                 std::invalid_argument);
+}
+
+TEST_F(NodeTest, ReportsAReplyThatCannotBeSent) {
+    server_.serve("large", [](const Message&) {
+        return Message{"", std::string(peerbus::kDefaultMaxPayload + 1, 'x')};
+    });
+    server_.serve("mistyped", [](const Message&) { return Message{"\xff", ""}; });
+    serve_echo(server_);
+    connect();
+
+    for (const char* operation : {"large", "mistyped"}) {
+        auto result = call_async(operation);
+        EXPECT_EQ(remote_error_code(result), ErrorCode::kHandlerFailed) << operation;
+    }
+    EXPECT_EQ(call("echo", "alive").payload, "alive");
+}
+
+TEST_F(NodeTest, SendsAFailureTextThatIsNotUtf8) {
+    server_.serve("fail", [](const Message&) -> Message {
+        throw std::runtime_error("bad \xff text");
+    });
+    connect();
+
+    try {
+        call("fail");
+        FAIL() << "expected a RemoteError";
+    } catch (const peerbus::RemoteError& error) {
+        EXPECT_STREQ(error.what(), "bad ? text");
+    }
+}
+
+TEST(Node, UsesTheConfiguredPayloadLimit) {
+    Node server("server");
+    serve_echo(server);
+    server.start();
+    peerbus::NodeOptions options;
+    options.max_payload = 4;
+    Node client("client", options);
+    client.add_peer("server", server.endpoint());
+    client.start();
+
+    EXPECT_EQ(client.request("server", "echo", {"", "1234"}, kPatience).payload, "1234");
+    EXPECT_THROW(client.request("server", "echo", {"", "12345"}, kPatience),
+                 std::invalid_argument);
+}
+
 TEST(Node, DropsInvalidMessages) {
     Node server("server");
     serve_echo(server);
