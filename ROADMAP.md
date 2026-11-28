@@ -22,13 +22,11 @@ Each step is meant to be one reviewable change.
 - [x] Draft `.proto` files
 - [x] Build files and a smoke test for each language
 - [x] CI workflow
-- [x] Java and Python smoke tests pass locally on Windows
-- [ ] C++ configures, builds and passes its smoke test (not yet run)
-- [ ] First CI run passes on Windows and Linux
+- [x] First CI run passes on Windows and Linux
 
 **Exit:** every library builds, generates Protobuf code and passes its smoke test.
 
-## M1: First message between two languages (current)
+## M1: First message between two languages
 
 A Python client sends a request to a C++ server at a fixed address.
 
@@ -39,18 +37,19 @@ A Python client sends a request to a C++ server at a fixed address.
 - [x] Python: DEALER client with a timeout
 - [x] Example: `examples/echo`
 - [x] Interoperability tests, added to CI
-- [x] Python tests pass locally on Windows
-- [ ] C++ builds and its tests pass
-- [ ] Interoperability tests pass against the C++ server on Windows and Linux
+- [x] C++ and interoperability tests pass on Windows and Linux
 
 **Exit:** the Python client receives the C++ reply. It gets `UNAVAILABLE` when
 no server runs, and `TIMEOUT` when a server does not reply.
 
-## M2: Node and request/reply
+## M2: Node and request/reply (current)
 
-1. Node with its I/O and callback threads, start and stop (C++, then Python).
-2. Request/reply API with handlers and all error codes.
-3. Frame validation, payload limit and logging.
+- [ ] C++ node with its I/O and callback threads, start and stop
+- [ ] C++ request/reply with handlers, futures, `add_peer` and all error codes
+- [ ] Python node
+- [ ] Python request/reply
+- [ ] Name validation, payload limit and logging
+- [ ] Interoperability tests in both directions
 
 **Exit:** both directions work between C++ and Python, including concurrent
 requests, every error code and clean shutdown.

@@ -5,26 +5,25 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <thread>
 
-#include <zmq.hpp>
-
-#include "peerbus/request_server.hpp"
+#include "peerbus/node.hpp"
 
 int main(int argc, char* argv[]) {
     const std::string address = argc > 1 ? argv[1] : "tcp://127.0.0.1:5555";
 
     try {
-        zmq::context_t context;
-        peerbus::RequestServer server(
-            context, address, "echo-server", "echo",
-            [](const peerbus::Message& request) { return request; });
+        peerbus::Node node("echo-server", {address});
+        node.serve("echo", [](const peerbus::Message& request) { return request; });
+        node.start();
 
         // The interoperability tests read this line to learn the address.
-        std::cout << "listening on " << server.endpoint() << std::endl;
+        std::cout << "listening on " << node.endpoint() << std::endl;
 
-        // Runs until the process is stopped, for example with Ctrl+C.
+        // The node's threads do the work until the process is stopped, for
+        // example with Ctrl+C.
         while (true) {
-            server.poll_once(std::chrono::seconds(1));
+            std::this_thread::sleep_for(std::chrono::hours(1));
         }
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << std::endl;

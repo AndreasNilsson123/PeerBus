@@ -1,8 +1,9 @@
 # Architecture
 
-Status: **draft**. This describes the target design. So far only a request from
-a Python client to a C++ server at a fixed address is implemented. See
-[ROADMAP.md](../ROADMAP.md) for the order of work.
+Status: **draft**. This describes the target design. So far the C++ library has
+a node that sends and answers requests between fixed addresses, and the Python
+library can send requests. See [ROADMAP.md](../ROADMAP.md) for the order of
+work.
 
 ## Scope
 
@@ -99,6 +100,10 @@ ZeroMQ sockets are not thread-safe, so each node has:
 GUI applications must move from the callback thread to their UI thread
 themselves.
 
+The C++ library reports log messages to a callback that the application can set,
+and writes them to standard error by default. The Python library uses the
+standard `logging` module.
+
 ## Discovery
 
 Each node sends a UDP multicast beacon every second and one immediately after
@@ -127,17 +132,20 @@ because it cannot know whether the receiver already processed the message.
 
 | Error | Raised by | Meaning |
 |---|---|---|
-| `TIMEOUT` | Caller | No reply in time. The request may have been processed |
-| `UNAVAILABLE` | Caller | No suitable peer appeared in time, or it disappeared while the call was pending |
+| `TIMEOUT` | Caller | The request was sent but no reply arrived: it took too long, the peer disappeared or the node stopped. It may have been processed |
+| `UNAVAILABLE` | Caller | The request was not sent: no suitable peer could take it in time, or the node stopped |
 | `NOT_FOUND` | Receiver | No handler for the operation |
 | `HANDLER_FAILED` | Receiver | The handler raised an error |
-| `BUSY` | Receiver | The receiver's queue is full |
+| `BUSY` | Receiver | The receiver's queue is full, or it is shutting down |
 
 A message that cannot be parsed, or that has an unknown protocol version, is
 dropped and logged.
 
 A call made before any peer is known waits, within its timeout, for one to be
-discovered. This hides the startup delay of discovery.
+discovered. This hides the startup delay of discovery. Until discovery exists,
+peers are added with `add_peer(service, address)`.
+
+Requests return a future. A blocking call that waits on it is also provided.
 
 ## Reconnects and shutdown
 
@@ -155,7 +163,7 @@ discovered. This hides the startup delay of discovery.
 | Subscriber not yet connected | Events published meanwhile are missed |
 | Subscriber too slow | Events are dropped at the high-water mark |
 | Worker dies | Work queued for it is lost |
-| Receiver dies during a request | Caller gets `UNAVAILABLE` or `TIMEOUT` |
+| Receiver dies during a request | Caller gets `TIMEOUT` |
 | All workers busy and queues full | Push fails with `TIMEOUT` |
 
 ## Security
