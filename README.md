@@ -4,10 +4,10 @@ Brokerless messaging on ZeroMQ. Services and desktop applications written in
 C++, Java and Python communicate directly with each other as a peer-to-peer
 mesh.
 
-> **Status: early development (milestone M2).** C++ programs can send and answer
-> requests, and a Python client can send them, between fixed addresses.
-> Discovery, publish/subscribe, push/pull and the Java library do not exist yet.
-> See the [roadmap](ROADMAP.md).
+> **Status: early development (milestone M2).** C++ and Python programs can send
+> and answer requests between fixed addresses. Discovery, publish/subscribe,
+> push/pull and the Java library do not exist yet. See the
+> [roadmap](ROADMAP.md).
 
 > **No security.** There is no authentication or encryption. Use PeerBus only on
 > a trusted network.

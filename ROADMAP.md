@@ -46,8 +46,8 @@ no server runs, and `TIMEOUT` when a server does not reply.
 
 - [x] C++ node with its I/O and callback threads, start and stop
 - [x] C++ request/reply with handlers, futures, `add_peer` and all error codes
-- [ ] Python node
-- [ ] Python request/reply
+- [x] Python node
+- [x] Python request/reply
 - [ ] Name validation, payload limit and logging
 - [ ] Interoperability tests in both directions
 

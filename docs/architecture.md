@@ -1,9 +1,8 @@
 # Architecture
 
-Status: **draft**. This describes the target design. So far the C++ library has
-a node that sends and answers requests between fixed addresses, and the Python
-library can send requests. See [ROADMAP.md](../ROADMAP.md) for the order of
-work.
+Status: **draft**. This describes the target design. So far the C++ and Python
+libraries each have a node that sends and answers requests between fixed
+addresses. See [ROADMAP.md](../ROADMAP.md) for the order of work.
 
 ## Scope
 

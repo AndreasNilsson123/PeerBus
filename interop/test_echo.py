@@ -4,6 +4,7 @@ Set PEERBUS_ECHO_SERVER to the server program if it is not in the default build
 directory.
 """
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -15,8 +16,9 @@ import zmq
 
 from peerbus import (
     PROTOCOL_VERSION,
+    ErrorCode,
+    Node,
     RemoteError,
-    RequestClient,
     UnavailableError,
 )
 from peerbus.v1 import envelope_pb2
@@ -62,16 +64,28 @@ def address():
         process.stdout.close()
 
 
+@contextlib.contextmanager
+def client_of(address):
+    """A started node that knows the echo server."""
+    with Node("interop") as node:
+        node.add_peer("echo-server", address)
+        node.start()
+        yield node
+
+
+def call(client, operation, payload=b"", **options):
+    options.setdefault("timeout", 5)
+    return client.request("echo-server", operation, payload, **options)
+
+
 @pytest.mark.parametrize(
     "payload",
     [b"hello", b"", bytes(range(256)), b"x" * 1_000_000],
     ids=["text", "empty", "binary", "large"],
 )
 def test_server_echoes_the_payload(address, payload):
-    with RequestClient(address, "interop") as client:
-        reply = client.request(
-            "echo", payload, content_type="test/bytes", timeout=5
-        )
+    with client_of(address) as client:
+        reply = call(client, "echo", payload, content_type="test/bytes")
 
     assert reply.payload == payload
     assert reply.content_type == "test/bytes"
@@ -80,18 +94,18 @@ def test_server_echoes_the_payload(address, payload):
 
 
 def test_server_answers_consecutive_requests(address):
-    with RequestClient(address, "interop") as client:
+    with client_of(address) as client:
         for number in range(100):
             payload = str(number).encode()
-            assert client.request("echo", payload, timeout=5).payload == payload
+            assert call(client, "echo", payload).payload == payload
 
 
 def test_server_reports_an_unknown_operation(address):
-    with RequestClient(address, "interop") as client:
+    with client_of(address) as client:
         with pytest.raises(RemoteError) as raised:
-            client.request("missing", timeout=5)
+            call(client, "missing")
 
-    assert raised.value.code == envelope_pb2.ERROR_CODE_NOT_FOUND
+    assert raised.value.code == ErrorCode.NOT_FOUND
 
 
 def test_server_survives_invalid_messages(address):
@@ -119,6 +133,6 @@ def test_client_is_unavailable_without_a_server():
     with zmq.Context() as context, context.socket(zmq.ROUTER) as socket:
         port = socket.bind_to_random_port("tcp://127.0.0.1")
 
-    with RequestClient(f"tcp://127.0.0.1:{port}", "interop") as client:
+    with client_of(f"tcp://127.0.0.1:{port}") as client:
         with pytest.raises(UnavailableError):
-            client.request("echo", timeout=0.5)
+            call(client, "echo", timeout=0.5)

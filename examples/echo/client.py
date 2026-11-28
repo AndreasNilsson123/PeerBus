@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from peerbus import PeerBusError, RequestClient
+from peerbus import Node, PeerBusError
 
 
 def main() -> int:
@@ -12,9 +12,12 @@ def main() -> int:
     parser.add_argument("--address", default="tcp://127.0.0.1:5555")
     arguments = parser.parse_args()
 
-    with RequestClient(arguments.address, "echo-client") as client:
+    with Node("echo-client") as node:
+        node.add_peer("echo-server", arguments.address)
+        node.start()
         try:
-            reply = client.request(
+            reply = node.request(
+                "echo-server",
                 "echo",
                 arguments.message.encode(),
                 content_type="text/plain",
